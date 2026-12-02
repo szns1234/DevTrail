@@ -1,0 +1,18 @@
+appId: local.projecthub.desktop
+productName: DevTrail
+directories:
+  output: release
+files:
+  - out/**/*
+  - '!out/main/test-runner.js'
+asarUnpack:
+  - node_modules/better-sqlite3/**/*
+win:
+  target: nsis
+  signAndEditExecutable: false
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+npmRebuild: true
+disableAsarIntegrity: true
