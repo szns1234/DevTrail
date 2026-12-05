@@ -22,6 +22,7 @@ export function App() {
     const [fatal, setFatal] = useState('');
     const [view, setView] = useState('projects');
     const [projectId, setProjectId] = useState<string>();
+    const [previewProjectId, setPreviewProjectId] = useState<string>();
     const [selectedCompany, setSelectedCompany] = useState<string>();
     const [tab, setTab] = useState('overview');
     const [editor, setEditor] = useState<{ kind: EntityKind; row?: Row; projectId?: string }>();
@@ -62,7 +63,7 @@ export function App() {
     useEffect(() => { void reload().catch(error => setFatal(String(error))); }, [reload]);
     useEffect(() => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; }, [dark]);
     const navigate = useCallback((next: string) => {
-        setView(next); setProjectId(undefined); setQuery(''); setPage(1); setCategory(undefined);
+        setView(next); setProjectId(undefined); setPreviewProjectId(undefined); setQuery(''); setPage(1); setCategory(undefined);
         setStatusFilter(undefined); setBatch(false); setChecked([]); setMoveNotice('');
     }, []);
     useEffect(() => {
@@ -79,6 +80,7 @@ export function App() {
     const companyName = (id: string | null) => data.companies.find(company => company.id === id)?.name ?? copy.ungrouped;
     const hasUngroupedProjects = data.projects.some(project => project.company_id == null);
     const scopedProjects = data.projects.filter(p => !selectedCompany || (p.company_id ?? UNGROUPED_COMPANY) === selectedCompany);
+    const previewProject = scopedProjects.find(p => p.id === previewProjectId) ?? scopedProjects[0];
     const scopedIds = new Set(scopedProjects.map(p => p.id));
     const projectById = new Map(data.projects.map(p => [p.id, p]));
     const projectLocation = (id: string) => {
@@ -211,6 +213,34 @@ export function App() {
                     </Button></div>}
                 {view === 'projects' && !project && <>
                     <div className="stats-grid"><div className="stat-card"><div className="stat-icon blue"><Folder size={21} /></div><div><span>管理项目</span><strong>{scopedProjects.length}<small>个项目</small></strong></div></div><div className="stat-card"><div className="stat-icon green"><Target size={21} /></div><div><span>正在推进</span><strong>{scopedProjects.filter(p => p.status === 'active').length}<small>个进行中</small></strong></div></div><div className="stat-card"><div className="stat-icon amber"><Clock3 size={21} /></div><div><span>开发记录</span><strong>{data.logs.filter(log => scopedIds.has(log.project_id)).length}<small>条记录</small></strong></div></div><div className="stat-card"><div className="stat-icon violet"><FileText size={21} /></div><div><span>知识文档</span><strong>{data.documents.filter(doc => scopedIds.has(doc.project_id)).length}<small>篇文档</small></strong></div></div></div>
+                    <div className="projects-workbench">
+                        <section className="projects-browser" aria-label="项目浏览">
+                            <div className="list-toolbar"><div className="toolbar-tabs"><button className={!statusFilter ? 'active' : ''} onClick={() => { setStatusFilter(undefined); setPage(1); }}>全部项目</button><button className={statusFilter === 'active' ? 'active' : ''} onClick={() => { setStatusFilter('active'); setPage(1); }}>进行中</button><button className={statusFilter === 'archived' ? 'active' : ''} onClick={() => { setStatusFilter('archived'); setPage(1); }}>已归档</button></div><Input className="local-search" prefix={<SearchIcon size={15} />} placeholder="按名称或说明筛选" value={query} onChange={e => { setQuery(e.target.value); setPage(1); }} allowClear /></div>
+                            <div className="list-toolbar batch-toolbar">
+                                <Button ref={batchTrigger} disabled={!scopedProjects.length && !batch} onClick={() => { setBatch(!batch); setChecked([]); setMoveNotice(''); }}>{batch ? copy.exitBatchGroup : copy.batchGroup}</Button>
+                                {batch && <div className="button-row"><Checkbox disabled={!visibleProjects.length} checked={selectedCount > 0 && selectedCount === visibleProjects.length} indeterminate={selectedCount > 0 && selectedCount < visibleProjects.length} onChange={event => { const ids = visibleProjects.map(p => p.id); setChecked(current => event.target.checked ? [...new Set([...current, ...ids])].slice(0, 500) : current.filter(id => !ids.includes(id))); }}>{copy.selectPage}</Checkbox><span role="status">已选 {checked.length} 个项目{checked.length === 500 ? '（已达上限）' : ''}</span><Button disabled={!checked.length} onClick={() => setChecked([])}>{copy.clearSelection}</Button><Button type="primary" disabled={!checked.length} onClick={() => { setDestination(undefined); setMoveError(''); setMoving(true); }}>{copy.moveToGroup}</Button></div>}
+                            </div>
+                            <div role="status">{moveNotice && <Alert type="success" title={moveNotice} />}</div>
+                            <div className="project-list">{visibleProjects.map(p => {
+                                const primary = data.paths.find(path => path.project_id === p.id && path.is_primary);
+                                return <article className={`project-row ${previewProject?.id === p.id ? 'is-active' : ''}`} key={p.id}>
+                                    {batch && <Checkbox aria-label={`选择项目：${p.name}`} checked={checked.includes(p.id)} disabled={checked.length >= 500 && !checked.includes(p.id)} onChange={event => setChecked(current => event.target.checked ? [...current, p.id] : current.filter(id => id !== p.id))} />}
+                                    <button className="project-row-main" onClick={() => setPreviewProjectId(p.id)}><span className={`project-row-mark dot-${p.status}`} /><span className="project-row-copy"><strong>{p.name}{p.is_pinned ? <Pin size={13} /> : null}</strong><small>{p.description || '暂无项目说明'}</small></span><Status value={p.status} /><ChevronRight size={16} /></button>
+                                    <Button type="text" aria-label={`编辑项目：${p.name}`} icon={<MoreHorizontal size={18} />} onClick={() => setEditor({ kind: 'project', row: { ...p, is_pinned: Boolean(p.is_pinned) } })} />
+                                    <span className="project-row-meta"><span><Clock3 size={13} />{data.logs.filter(l => l.project_id === p.id).length} 条记录</span><span><Folder size={13} />{primary?.label ?? '未登记路径'}</span></span>
+                                </article>;
+                            })}{!filteredProjects.length && <div className="project-list-empty"><Empty description={data.projects.length ? '没有符合条件的项目' : '还没有项目，从连接一个本地目录开始。'} />{!data.projects.length && <Button type="primary" icon={<Plus size={16} />} onClick={() => create('project')}>新建第一个项目</Button>}</div>}</div>
+                            <Pagination current={page} pageSize={pageSize} total={filteredProjects.length} onChange={setPage} showSizeChanger={false} hideOnSinglePage />
+                        </section>
+                        <aside className="project-inspector" aria-label="项目速览">{previewProject ? <>
+                            <div className="inspector-eyebrow">项目速览 <Status value={previewProject.status} /></div><h2>{previewProject.name}</h2><p>{previewProject.description || '这个项目还没有说明。补充目标与背景，之后更容易快速回到工作状态。'}</p>
+                            <div className="inspector-stats"><div><strong>{data.logs.filter(log => log.project_id === previewProject.id).length}</strong><span>开发记录</span></div><div><strong>{data.documents.filter(doc => doc.project_id === previewProject.id).length}</strong><span>技术文档</span></div><div><strong>{data.todos.filter(todo => todo.project_id === previewProject.id && !todo.is_done).length}</strong><span>待处理</span></div></div>
+                            <div className="inspector-section"><span>本地目录</span><code>{data.paths.find(path => path.project_id === previewProject.id && path.is_primary)?.absolute_path ?? '尚未登记主目录'}</code></div>
+                            <div className="inspector-section"><span>最近开发记录</span>{data.logs.filter(log => log.project_id === previewProject.id).sort((a,b) => String(b.occurred_on).localeCompare(String(a.occurred_on))).slice(0,3).map(log => <button className="inspector-log" key={log.id} onClick={() => setDetail({ kind: 'log', row: log })}><strong>{log.title}</strong><small>{log.occurred_on} · {labels[log.log_type]}</small></button>)}{!data.logs.some(log => log.project_id === previewProject.id) && <small className="muted">还没有开发记录</small>}</div>
+                            <div className="inspector-actions"><Button type="primary" block onClick={() => openProject(previewProject.id)}>打开项目 <ArrowUpRight size={15} /></Button><Button block icon={<Plus size={15} />} onClick={() => setEditor({ kind: 'log', projectId: previewProject.id })}>记录进展</Button></div>
+                        </> : <div className="inspector-empty"><FolderOpen size={28} /><strong>选择一个项目</strong><span>项目概况、资料数量和最近记录会显示在这里。</span></div>}</aside>
+                    </div>
+                    {data && <div hidden>
                     <div className="list-toolbar"><div className="toolbar-tabs"><button className={!statusFilter ? 'active' : ''} onClick={() => { setStatusFilter(undefined); setPage(1); }}>全部项目</button><button className={statusFilter === 'active' ? 'active' : ''} onClick={() => { setStatusFilter('active'); setPage(1); }}>进行中</button><button className={statusFilter === 'archived' ? 'active' : ''} onClick={() => { setStatusFilter('archived'); setPage(1); }}>已归档</button></div><Input className="local-search" prefix={<SearchIcon size={15} />} placeholder="按名称或说明筛选" value={query} onChange={e => { setQuery(e.target.value); setPage(1); }} allowClear /></div>
                     <div className="list-toolbar">
                         <Button ref={batchTrigger} disabled={!scopedProjects.length && !batch} onClick={() => {
@@ -241,6 +271,7 @@ export function App() {
                     })}<button className="new-project-card" onClick={() => create('project')}><span><Plus size={26} /></span><strong>添加一个新项目</strong><p>连接本地目录，开始记录</p></button></div>
                     {!filteredProjects.length && data.projects.length > 0 && <Empty description="没有符合条件的项目" />}
                     <Pagination current={page} pageSize={pageSize} total={filteredProjects.length} onChange={setPage} showSizeChanger={false} hideOnSinglePage />
+                    </div>}
                 </>}
                 {view === 'projects' && project && <>
                     <Tags row={project} /><Tabs activeKey={tab} onChange={value => { setTab(value); setQuery(''); setCategory(undefined); setPage(1); }} items={[{ key: 'overview', label: '项目概览' }, { key: 'activity', label: '活动' }, { key: 'todos', label: `待办 ${data.todos.filter(t => t.project_id === projectId && !t.is_done).length}` }, { key: 'logs', label: `开发日志 ${data.logs.filter(l => l.project_id === projectId).length}` }, { key: 'milestones', label: '里程碑' }, { key: 'documents', label: '技术文档' }]} />

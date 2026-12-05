@@ -83,13 +83,13 @@ export function EntityEditor({ kind, row, projectId, snapshot, defaultCompanyId,
         return () => document.removeEventListener('keydown', listener);
     });
     const projectOptions = projects.map(project => ({ value: project.id, label: project.name }));
-    return <Modal open title={`${row ? '编辑' : '新建'}${labels[kind]}`} width={kind === 'project' ? 640 : 980}
-        onCancel={close} mask={{ closable: false }} footer={<><Button onClick={close}>取消</Button><Button type="primary" loading={saving} onClick={() => void save()}>保存 · Ctrl+S</Button></>}>
+    return <Modal open title={`${row ? '编辑' : '新建'}${labels[kind]}`} width={kind === 'project' ? 640 : kind === 'log' ? 780 : 900}
+        className={`entity-editor-modal entity-editor-${kind}`} onCancel={close} mask={{ closable: false }} footer={<><Button onClick={close}>取消</Button><Button type="primary" loading={saving} onClick={() => void save()}>保存 · Ctrl+S</Button></>}>
         <Form form={form} layout="vertical" initialValues={initial} onValuesChange={() => setDirty(true)}>
-            {kind !== 'project' && <Form.Item name="project_id" label="所属项目" rules={[{ required: true }]}>
+            {kind !== 'project' && <Form.Item className={kind === 'log' ? 'editor-project-field' : undefined} name="project_id" label="所属项目" rules={[{ required: true }]}>
                 <Select disabled={Boolean(row || projectId)} options={projectOptions} onChange={() => form.setFieldValue('milestone_id', null)} />
             </Form.Item>}
-            <Form.Item name={kind === 'project' ? 'name' : 'title'} label={kind === 'project' ? '项目名称' : kind === 'todo' ? copy.todoTitle : '标题'} rules={[{ required: true, whitespace: true }, { max: 200 }]}>
+            <Form.Item className={kind === 'log' ? 'editor-title-field' : undefined} name={kind === 'project' ? 'name' : 'title'} label={kind === 'project' ? '项目名称' : kind === 'todo' ? copy.todoTitle : '标题'} rules={[{ required: true, whitespace: true }, { max: 200 }]}>
                 <Input autoFocus placeholder={kind === 'project' ? '例如：电商管理系统' : kind === 'todo' ? '例如：完成后端接口联调' : '为这条内容写一个清晰的标题'} />
             </Form.Item>
             {kind === 'todo' && <div className="form-grid">
@@ -115,7 +115,7 @@ export function EntityEditor({ kind, row, projectId, snapshot, defaultCompanyId,
                 <div className="form-grid"><Form.Item name="status" label="项目状态"><Select options={['active','paused','completed','archived'].map(value => ({ value, label: labels[value] }))} /></Form.Item>
                     <Form.Item name="is_pinned" label="置顶项目" valuePropName="checked"><Switch /></Form.Item></div>
             </> : <>
-                {kind === 'log' && !row && <Form.Item label="快速模板">
+                {kind === 'log' && !row && <Form.Item className="editor-template-field" label="快速模板">
                     <Select aria-label="快速模板" placeholder="选择模板填充标题和正文" allowClear
                         options={logTemplates.map(template => ({ value: template.type, label: labels[template.type] }))}
                         onChange={value => {
@@ -125,7 +125,7 @@ export function EntityEditor({ kind, row, projectId, snapshot, defaultCompanyId,
                             setDirty(true);
                         }} />
                 </Form.Item>}
-                {kind === 'log' && <div className="form-grid"><Form.Item name="occurred_on" label="记录日期" rules={[{ required: true }]}><Input type="date" /></Form.Item>
+                {kind === 'log' && <div className="form-grid editor-log-meta"><Form.Item name="occurred_on" label="记录日期" rules={[{ required: true }]}><Input type="date" /></Form.Item>
                     <Form.Item name="log_type" label="记录类型"><Select options={['progress','issue','decision','review'].map(value => ({ value, label: labels[value] }))} /></Form.Item>
                     <Form.Item name="milestone_id" label="关联里程碑"><Select allowClear placeholder="可选，同项目里程碑" options={snapshot.milestones.filter(m => m.project_id === currentProject).map(m => ({ value: m.id, label: m.title }))} /></Form.Item></div>}
                 {kind === 'milestone' && <div className="form-grid"><Form.Item name="status" label="状态"><Select options={['planned','in_progress','completed','cancelled'].map(value => ({ value, label: labels[value] }))} /></Form.Item>
@@ -161,12 +161,12 @@ export function EntityEditor({ kind, row, projectId, snapshot, defaultCompanyId,
                 {kind !== 'todo' && <>
                     <Tabs activeKey={preview ? 'preview' : 'edit'} onChange={key => setPreview(key === 'preview')} items={[{ key: 'edit', label: 'Markdown 编辑' }, { key: 'preview', label: '阅读预览' }]} />
                     <div className={preview ? 'editor-preview' : 'editor-columns'}>
-                        <Form.Item name={bodyKey} hidden={preview}><Input.TextArea rows={12} className="code-input" placeholder="支持 Markdown。记录背景、过程和结论…" maxLength={1000000} /></Form.Item>
+                        <Form.Item name={bodyKey} hidden={preview}><Input.TextArea rows={kind === 'log' ? 8 : 12} className="code-input" placeholder="支持 Markdown。记录背景、过程和结论…" maxLength={1000000} /></Form.Item>
                         <div className="preview-pane"><Markdown body={body} /></div>
                     </div>
                 </>}
             </>}
-            {kind !== 'todo' && <Form.Item name="tags" label="标签"><Select mode="tags" placeholder="输入标签后按 Enter，可添加多个" options={snapshot.tags.map(tag => ({ value: tag.name, label: tag.name }))} /></Form.Item>}
+            {kind !== 'todo' && <Form.Item className={kind === 'log' ? 'editor-tags-field' : undefined} name="tags" label="标签"><Select mode="tags" placeholder="输入标签后按 Enter，可添加多个" options={snapshot.tags.map(tag => ({ value: tag.name, label: tag.name }))} /></Form.Item>}
         </Form>
     </Modal>;
 }
