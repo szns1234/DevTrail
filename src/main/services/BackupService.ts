@@ -37,17 +37,30 @@ export class BackupService {
                 db.prepare('SELECT id,name,normalized_name FROM companies LIMIT 1').all();
                 db.prepare('SELECT company_id FROM projects LIMIT 1').all();
             }
+            if (version >= 3) db.prepare('SELECT id,project_id,title,due_date,is_done,completed_at FROM todos LIMIT 1').all();
+            if (version >= 4) db.prepare('SELECT id,project_id,account_name,password,notes,created_at,updated_at FROM project_accounts LIMIT 1').all();
             if (db.pragma('integrity_check', { simple: true }) !== 'ok' || (db.pragma('foreign_key_check') as Row[]).length) throw new Error('备份完整性检查失败。');
-            for (const table of ['projects','project_paths','milestones','development_logs','documents','document_categories','tags',
-                'project_tags','log_tags','milestone_tags','document_tags','search_items','search_fts','app_settings']) {
-                db.prepare(`SELECT * FROM ${table} LIMIT 1`).all();
-            }
+            const tables = ['projects','project_paths','milestones','development_logs','documents','document_categories','tags',
+                'project_tags','log_tags','milestone_tags','document_tags','search_items','search_fts','app_settings'];
+            if (version >= 2) tables.push('companies');
+            if (version >= 3) tables.push('todos');
+            if (version >= 4) tables.push('project_accounts');
+            for (const table of tables) db.prepare(`SELECT * FROM ${table} LIMIT 1`).all();
             db.prepare('SELECT id,name,description,status,is_pinned,created_at,updated_at,deleted_at FROM projects LIMIT 1').all();
             db.prepare('SELECT id,project_id,absolute_path,normalized_path,is_primary FROM project_paths LIMIT 1').all();
             db.prepare('SELECT id,project_id,milestone_id,title,body_md,occurred_on,log_type FROM development_logs LIMIT 1').all();
             db.prepare('SELECT id,project_id,category_id,title,body_md FROM documents LIMIT 1').all();
             db.prepare('SELECT id,project_id,title,description_md,status,completed_at FROM milestones LIMIT 1').all();
-            return db.prepare('SELECT (SELECT count(*) FROM projects) AS projects,(SELECT count(*) FROM documents) AS documents,(SELECT count(*) FROM development_logs) AS logs').get() as Row;
+            const count = (table: string) => Number((db.prepare(`SELECT count(*) AS count FROM ${table}`).get() as Row).count);
+            const summary: Row = {
+                projects: count('projects'), paths: count('project_paths'), logs: count('development_logs'),
+                milestones: count('milestones'), documents: count('documents'), todos: version >= 3 ? count('todos') : 0,
+                accounts: version >= 4 ? count('project_accounts') : 0, tags: count('tags'),
+                categories: count('document_categories'), companies: version >= 2 ? count('companies') : 0,
+                trash: ['projects', 'milestones', 'development_logs', 'documents', ...(version >= 3 ? ['todos'] : [])]
+                    .reduce((total, table) => total + Number((db.prepare(`SELECT count(*) AS count FROM ${table} WHERE deleted_at IS NOT NULL`).get() as Row).count), 0)
+            };
+            return summary;
         } finally { db.close(); }
     }
     async restore(filename: string, confirm: (summary: Row) => Promise<boolean>): Promise<boolean> {

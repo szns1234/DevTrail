@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, existsSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, existsSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHub, BackupService } from '../../src/main/services/BackupService';
@@ -35,6 +35,69 @@ export async function runSuite(): Promise<void> {
             assert.equal(hub.snapshot().projects.length, 2);
             assert.equal(hub.snapshot().paths.filter(path => path.project_id === p1.id).length, 1);
             assert.equal(hub.snapshot().tags.length, 2);
+        });
+        const accountOne = hub.accountSave({
+            project_id: p1.id, account_name: '  工作帐号  ', password: '  secret  ', notes: '主帐号'
+        });
+        const accountTwo = hub.accountSave({
+            project_id: p1.id, account_name: '备用帐号', password: 'password-2', notes: ''
+        });
+        check('帐号多条创建、列表归属及密码空白原样保留', () => {
+            assert.deepEqual(hub.accountList(p1.id).map(account => account.id).sort(), [accountOne.id, accountTwo.id].sort());
+            assert.equal(hub.accountList(p2.id).length, 0);
+            assert.equal(accountOne.account_name, '工作帐号');
+            assert.equal(accountOne.password, '  secret  ');
+            assert.equal(hub.snapshot().logs.length, 0);
+        });
+        check('帐号输入边界、项目状态和跨项目编辑拒绝', () => {
+            assert.throws(() => hub.accountSave({ project_id: p1.id, account_name: ' ', password: 'x', notes: '' }));
+            assert.throws(() => hub.accountSave({ project_id: p1.id, account_name: 'a'.repeat(201), password: 'x', notes: '' }));
+            assert.throws(() => hub.accountSave({ project_id: p1.id, account_name: 'x', password: '', notes: '' }));
+            assert.throws(() => hub.accountSave({ project_id: p1.id, account_name: 'x', password: 'x'.repeat(4097), notes: '' }));
+            assert.throws(() => hub.accountSave({ project_id: p1.id, account_name: 'x', password: 'x', notes: 'x'.repeat(10001) }));
+            assert.throws(() => hub.accountSave({ ...accountOne, project_id: p2.id, expectedUpdatedAt: accountOne.updated_at }));
+            assert.throws(() => hub.accountList(randomUUID()));
+        });
+        const updatedAccount = hub.accountSave({
+            ...accountOne, account_name: '已更新帐号', notes: '已更新', expectedUpdatedAt: accountOne.updated_at
+        });
+        check('帐号编辑乐观锁及跨项目删除拒绝', () => {
+            assert.ok(updatedAccount.updated_at > accountOne.updated_at);
+            assert.throws(() => hub.accountSave({ ...accountOne, account_name: '旧版本', expectedUpdatedAt: accountOne.updated_at }));
+            assert.throws(() => hub.accountDelete({ id: accountTwo.id, project_id: p2.id, expectedUpdatedAt: accountTwo.updated_at }));
+            assert.throws(() => hub.accountDelete({ id: accountTwo.id, project_id: p1.id, expectedUpdatedAt: 'stale' }));
+            assert.equal(hub.accountList(p1.id).length, 2);
+        });
+        hub.accountDelete({ id: accountTwo.id, project_id: p1.id, expectedUpdatedAt: accountTwo.updated_at });
+        check('帐号硬删除立即从列表消失', () => assert.deepEqual(hub.accountList(p1.id).map(account => account.id), [updatedAccount.id]));
+        check('帐号字段最大边界可保存且纯空白密码保留', () => {
+            const boundary = hub.accountSave({ project_id: p2.id, account_name: 'a'.repeat(200), password: 'x'.repeat(4096), notes: 'n'.repeat(10000) });
+            assert.equal(boundary.password.length, 4096);
+            assert.equal(boundary.notes.length, 10000);
+            const whitespace = hub.accountSave({ ...boundary, password: ' \t\n ', expectedUpdatedAt: boundary.updated_at });
+            assert.equal(whitespace.password, ' \t\n ');
+            hub.accountDelete({ id: whitespace.id, project_id: p2.id, expectedUpdatedAt: whitespace.updated_at });
+        });
+        check('两个数据库连接编辑帐号时拒绝过期保存和删除', () => {
+            const original = hub.accountSave({ project_id: p2.id, account_name: '并发测试', password: 'old', notes: '' });
+            const peer = createHub(filename);
+            try {
+                const current = peer.accountSave({ ...original, password: 'new', expectedUpdatedAt: original.updated_at });
+                assert.throws(() => hub.accountSave({ ...original, password: 'overwrite', expectedUpdatedAt: original.updated_at }));
+                assert.throws(() => hub.accountDelete({ id: original.id, project_id: p2.id, expectedUpdatedAt: original.updated_at }));
+                assert.equal(hub.accountList(p2.id)[0].password, 'new');
+                hub.accountDelete({ id: current.id, project_id: p2.id, expectedUpdatedAt: current.updated_at });
+            } finally { peer.repo.db.close(); }
+        });
+        check('帐号不出现在快照与搜索，非法请求不产生条目', () => {
+            assert.equal(search('已更新帐号').total, 0);
+            assert.equal(JSON.stringify(hub.snapshot()).includes('  secret  '), false);
+            assert.equal(hub.accountList(p1.id).length, 1);
+            assert.throws(() => hub.accountSave({ ...updatedAccount, project_id: randomUUID(), expectedUpdatedAt: updatedAccount.updated_at }));
+            assert.throws(() => hub.accountSave({ ...updatedAccount, id: randomUUID(), expectedUpdatedAt: updatedAccount.updated_at }));
+            assert.throws(() => hub.accountSave({ ...updatedAccount, expectedUpdatedAt: undefined }));
+            assert.throws(() => hub.accountDelete({ id: updatedAccount.id, project_id: p1.id, expectedUpdatedAt: accountOne.updated_at }));
+            assert.throws(() => hub.accountDelete({ id: randomUUID(), project_id: p1.id, expectedUpdatedAt: updatedAccount.updated_at }));
         });
         check('非法创建整体回滚，不产生孤立项目', () => {
             assert.throws(() => save('project', { ...projectData('回滚'), path: 'relative' }));
@@ -135,11 +198,15 @@ export async function runSuite(): Promise<void> {
             assert.equal(hub.snapshot().logs.length, 0);
             assert.equal(search('唯一词条').total, 0);
             assert.throws(() => hub.remove({ kind: 'milestone', id: milestone.id, mode: 'restore' }));
+            assert.throws(() => hub.accountList(p1.id));
+            assert.throws(() => hub.accountSave({ ...updatedAccount, expectedUpdatedAt: updatedAccount.updated_at }));
+            assert.throws(() => hub.accountDelete({ id: updatedAccount.id, project_id: p1.id, expectedUpdatedAt: updatedAccount.updated_at }));
         });
         hub.remove({ kind: 'project', id: p1.id, mode: 'restore' });
         check('恢复项目不恢复原本已删除子项', () => {
             assert.equal(hub.snapshot().milestones.length, 0);
             assert.equal(hub.snapshot().documents.length, 1);
+            assert.equal(hub.accountList(p1.id)[0].id, updatedAccount.id);
         });
         hub.remove({ kind: 'milestone', id: milestone.id, mode: 'purge' });
         check('永久删除里程碑解除日志引用且外键有效', () => {
@@ -147,10 +214,39 @@ export async function runSuite(): Promise<void> {
             assert.equal((hub.repo.db.pragma('foreign_key_check') as Row[]).length, 0);
         });
         hub.settings({ theme: 'dark' });
+        const projectFile = join(secondaryDir, '不应进入备份.txt');
+        writeFileSync(projectFile, '项目目录中的实际文件不属于资料库备份');
         const backup = new BackupService(hub);
         const backupPath = join(folder, 'backup.sqlite3');
         await backup.backup(backupPath);
-        check('WAL 在线备份快照有效', () => assert.equal(backup.inspect(backupPath).projects, 2));
+        check('WAL 在线备份快照与全部资料字段有效，实际目录文件不打包', () => {
+            const summary = backup.inspect(backupPath);
+            assert.equal(summary.projects, 2);
+            assert.equal(summary.paths, 3);
+            assert.equal(summary.logs, 1);
+            assert.equal(summary.milestones, 0);
+            assert.equal(summary.documents, 1);
+            assert.equal(summary.todos, 1);
+            assert.equal(summary.accounts, 1);
+            assert.equal(summary.tags, 2);
+            assert.equal(summary.categories, 3);
+            assert.equal(summary.companies, 1);
+            assert.equal(summary.trash, 0);
+            assert.equal(existsSync(projectFile), true);
+            assert.equal((hub.repo.db.prepare('SELECT password FROM project_accounts WHERE id=?').get(updatedAccount.id) as Row).password, '  secret  ');
+            const backupDb = new Database(backupPath, { readonly: true });
+            try {
+                assert.equal((backupDb.prepare('SELECT count(*) AS count FROM project_paths').get() as Row).count, 3);
+                assert.equal(readFileSync(projectFile, 'utf8'), '项目目录中的实际文件不属于资料库备份');
+                assert.equal(readFileSync(backupPath).includes(Buffer.from('项目目录中的实际文件不属于资料库备份')), false);
+            } finally { backupDb.close(); }
+        });
+        const malformedAccounts = join(folder, 'missing-account-fields.sqlite3');
+        await backup.backup(malformedAccounts);
+        const malformedDb = new Database(malformedAccounts);
+        try { malformedDb.exec('ALTER TABLE project_accounts RENAME COLUMN notes TO invalid_notes'); }
+        finally { malformedDb.close(); }
+        check('v4备份缺少帐号字段时拒绝恢复', () => assert.throws(() => backup.inspect(malformedAccounts)));
         const corrupt = join(folder, 'broken.sqlite3'); writeFileSync(corrupt, 'invalid sqlite');
         check('损坏恢复文件被拒绝', () => assert.throws(() => backup.inspect(corrupt)));
         await assert.rejects(() => backup.backup(filename));
@@ -167,10 +263,11 @@ export async function runSuite(): Promise<void> {
         save('project', { ...projectData('备份之后新增'), company_id: initialCompanyId });
         assert.equal(hub.snapshot().projects.length, 3);
         await backup.restore(backupPath, async () => true);
-        check('整体恢复与重建索引一致', () => {
+        check('整体恢复与重建索引一致且帐号数据保留', () => {
             assert.equal(hub.snapshot().projects.length, 2);
             assert.equal(hub.snapshot().settings.theme, 'dark');
             assert.equal(search('唯一词条').total, 1);
+            assert.equal(hub.accountList(p1.id)[0].password, '  secret  ');
         });
         hub.taxonomy({ type: 'company', action: 'save', name: 'A 公司' });
         hub.taxonomy({ type: 'company', action: 'save', name: 'B 公司' });
@@ -226,6 +323,9 @@ export async function runSuite(): Promise<void> {
                 assert.equal(upgraded.snapshot().projects[0].company_id, null);
                 assert.equal(upgraded.snapshot().logs[0].id, log.id);
                 assert.equal(upgraded.snapshot().companies.length, 0);
+                assert.deepEqual(upgraded.accountList(p1.id), []);
+                const migratedAccount = upgraded.accountSave({ project_id: p1.id, account_name: '迁移后帐号', password: 'local', notes: '' });
+                assert.equal(upgraded.accountList(p1.id)[0].id, migratedAccount.id);
             });
         } finally { upgraded.repo.db.close(); }
         await backup.restore(legacySnapshot, async () => true);
@@ -245,9 +345,11 @@ export async function runSuite(): Promise<void> {
         });
         reopenedHub.remove({ kind: 'project', id: p1.id, mode: 'trash' });
         reopenedHub.remove({ kind: 'project', id: p1.id, mode: 'purge' });
-        check('永久删除项目级联清理数据库，但实际目录保留', () => {
+        check('永久删除项目级联清理资料与帐号，但实际目录保留', () => {
             assert.equal(reopenedHub.snapshot().documents.length, 0);
             assert.equal(reopenedHub.snapshot().logs.length, 0);
+            assert.equal(reopenedHub.repo.accountList(p1.id).length, 0);
+            assert.throws(() => reopenedHub.accountList(p1.id));
             assert.equal(existsSync(secondaryDir), true);
             assert.equal((reopenedHub.repo.db.pragma('foreign_key_check') as Row[]).length, 0);
         });

@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import type { EntityKind, Row } from '../../shared/types';
+import type { EntityKind, ProjectAccount, Row } from '../../shared/types';
 
 export const tables: Record<EntityKind, string> = {
     project: 'projects', log: 'development_logs', milestone: 'milestones', document: 'documents', todo: 'todos'
@@ -20,6 +20,27 @@ export class HubRepository {
         const keys = Object.keys(data);
         if (id) this.run(`UPDATE ${table} SET ${keys.map(key => `${key}=?`).join(',')} WHERE id=?`, ...Object.values(data), id);
         else this.run(`INSERT INTO ${table} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`, ...Object.values(data));
+    }
+    accountList(projectId: string): ProjectAccount[] {
+        return this.db.prepare('SELECT * FROM project_accounts WHERE project_id=? ORDER BY updated_at DESC,id')
+            .all(projectId) as ProjectAccount[];
+    }
+    accountById(id: string): ProjectAccount | undefined {
+        return this.db.prepare('SELECT * FROM project_accounts WHERE id=?').get(id) as ProjectAccount | undefined;
+    }
+    accountInsert(account: ProjectAccount): void {
+        this.run(`INSERT INTO project_accounts(id,project_id,account_name,password,notes,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?)`, account.id, account.project_id, account.account_name, account.password,
+            account.notes, account.created_at, account.updated_at);
+    }
+    accountUpdate(account: ProjectAccount, expectedUpdatedAt: string): number {
+        return this.run(`UPDATE project_accounts SET account_name=?,password=?,notes=?,updated_at=?
+            WHERE id=? AND project_id=? AND updated_at=?`, account.account_name, account.password, account.notes,
+            account.updated_at, account.id, account.project_id, expectedUpdatedAt).changes;
+    }
+    accountDelete(id: string, projectId: string, expectedUpdatedAt: string): number {
+        return this.run('DELETE FROM project_accounts WHERE id=? AND project_id=? AND updated_at=?',
+            id, projectId, expectedUpdatedAt).changes;
     }
     withTags(kind: EntityKind, rows: Row[]): Row[] {
         const mapping = tagTables[kind];

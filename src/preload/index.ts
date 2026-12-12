@@ -8,6 +8,8 @@ async function invoke(name: string, input?: unknown): Promise<any> {
 }
 const api: HubApi = {
     snapshot: () => invoke('snapshot'), save: input => invoke('save', input),
+    accountList: projectId => invoke('accountList', projectId),
+    accountSave: input => invoke('accountSave', input), accountDelete: input => invoke('accountDelete', input),
     pathSave: input => invoke('pathSave', input), pathDelete: id => invoke('pathDelete', id),
     chooseDirectory: () => invoke('chooseDirectory'), openPath: id => invoke('openPath', id),
     copyPath: id => invoke('copyPath', id), pathCheck: path => invoke('pathCheck', path),

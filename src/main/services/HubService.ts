@@ -3,8 +3,8 @@ import { statSync } from 'node:fs';
 import { win32, isAbsolute, normalize as normalizePath } from 'node:path';
 import { HubRepository, tables, tagTables } from '../repositories/HubRepository';
 import { SearchService, normalize } from './SearchService';
-import { dataSchemas, moveProjectsSchema, pathSchema, removeSchema, saveSchema, taxonomySchema, settingsSchema } from '../../shared/schemas';
-import type { EntityKind, Row, SaveInput, Snapshot } from '../../shared/types';
+import { accountDeleteSchema, accountSaveSchema, dataSchemas, idSchema, moveProjectsSchema, pathSchema, removeSchema, saveSchema, taxonomySchema, settingsSchema } from '../../shared/schemas';
+import type { AccountDeleteInput, AccountSaveInput, EntityKind, ProjectAccount, Row, SaveInput, Snapshot } from '../../shared/types';
 
 export function directoryExists(path: string): boolean {
     try { return statSync(path).isDirectory(); } catch { return false; }
@@ -113,6 +113,46 @@ export class HubService {
             this.saveTags(input.kind, id, input.tags);
             return this.repo.withTags(input.kind, [this.repo.entity(input.kind, id)!])[0];
         });
+    }
+    accountList(projectId: string): ProjectAccount[] {
+        const id = idSchema.parse(projectId);
+        this.activeProject(id);
+        return this.repo.accountList(id);
+    }
+    accountSave(raw: AccountSaveInput): ProjectAccount {
+        const input = accountSaveSchema.parse(raw);
+        return this.repo.db.transaction(() => {
+            this.activeProject(input.project_id);
+            const old = input.id ? this.repo.accountById(input.id) : undefined;
+            if (input.id && !old) throw new Error('帐号不存在或已删除。');
+            if (old) {
+                if (old.project_id !== input.project_id) throw new Error('不支持跨项目编辑帐号。');
+                this.checkVersion(old, input.expectedUpdatedAt);
+            }
+            const now = this.now(old?.updated_at);
+            const account: ProjectAccount = {
+                id: input.id ?? randomUUID(), project_id: input.project_id,
+                account_name: input.account_name, password: input.password, notes: input.notes,
+                created_at: old?.created_at ?? now, updated_at: now
+            };
+            if (old) {
+                if (!this.repo.accountUpdate(account, old.updated_at)) throw new Error('内容已发生变化，请重新打开后编辑。');
+            } else this.repo.accountInsert(account);
+            return account;
+        })();
+    }
+    accountDelete(raw: AccountDeleteInput): void {
+        const input = accountDeleteSchema.parse(raw);
+        this.repo.db.transaction(() => {
+            this.activeProject(input.project_id);
+            const old = this.repo.accountById(input.id);
+            if (!old) throw new Error('帐号不存在或已删除。');
+            if (old.project_id !== input.project_id) throw new Error('不支持跨项目删除帐号。');
+            this.checkVersion(old, input.expectedUpdatedAt);
+            if (!this.repo.accountDelete(old.id, input.project_id, input.expectedUpdatedAt)) {
+                throw new Error('内容已发生变化，请重新打开后编辑。');
+            }
+        })();
     }
     private saveTags(kind: EntityKind, id: string, names: string[]): void {
         const mapping = tagTables[kind];

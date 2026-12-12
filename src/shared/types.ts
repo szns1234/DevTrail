@@ -27,6 +27,28 @@ export interface SaveInput {
     data: Row;
     tags: string[];
 }
+export interface ProjectAccount {
+    id: string;
+    project_id: string;
+    account_name: string;
+    password: string;
+    notes: string;
+    created_at: string;
+    updated_at: string;
+}
+export interface AccountSaveInput {
+    id?: string;
+    project_id: string;
+    account_name: string;
+    password: string;
+    notes: string;
+    expectedUpdatedAt?: string;
+}
+export interface AccountDeleteInput {
+    id: string;
+    project_id: string;
+    expectedUpdatedAt: string;
+}
 export interface SearchInput {
     query: string;
     kind?: EntityKind;
@@ -39,6 +61,9 @@ export interface SearchInput {
 export interface HubApi {
     snapshot(): Promise<Snapshot>;
     save(input: SaveInput): Promise<Row>;
+    accountList(projectId: string): Promise<ProjectAccount[]>;
+    accountSave(input: AccountSaveInput): Promise<ProjectAccount>;
+    accountDelete(input: AccountDeleteInput): Promise<void>;
     pathSave(input: Row): Promise<Row>;
     pathDelete(id: string): Promise<void>;
     chooseDirectory(): Promise<string | null>;

@@ -3,6 +3,59 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 
+test('真实桌面：项目帐号新增、查看、编辑、删除与重启持久化', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'hub-accounts-'));
+    const launch = () => electron.launch({ args: [resolve('out/main/index.js')],
+        env: { ...process.env, PROJECT_HUB_DATA: folder } });
+    let application = await launch();
+    try {
+        let page = await application.firstWindow();
+        await expect(page.getByRole('heading', { name: '所有项目' })).toBeVisible();
+        await page.evaluate(async directory => {
+            await window.hub.taxonomy({ type: 'company', action: 'save', name: '帐号测试分组' });
+            const company = (await window.hub.snapshot()).companies[0];
+            await window.hub.save({ kind: 'project', tags: [], data: { name: '帐号测试项目',
+                description: '', status: 'active', is_pinned: false, path: directory, company_id: company.id } });
+        }, folder);
+        await page.reload();
+        await page.getByRole('button', { name: '打开项目', exact: true }).click();
+        await page.getByRole('tab', { name: '帐号', exact: true }).click();
+        await expect(page.getByText('还没有帐号，添加当前项目使用的第一个帐号。')).toBeVisible();
+        for (const name of ['demo-admin', 'demo-reader']) {
+            await page.getByRole('button', { name: '新增帐号', exact: true }).click();
+            const editor = page.getByRole('dialog', { name: '新增帐号' });
+            await editor.getByLabel('帐号名', { exact: true }).fill(name);
+            await editor.getByLabel('密码', { exact: true }).fill(' demo-password ');
+            await editor.getByLabel('备注', { exact: true }).fill('测试环境\nhttps://example.com');
+            await editor.getByRole('button', { name: /^保\s*存$/ }).click();
+            await expect(editor).toBeHidden();
+        }
+        const admin = page.locator('.account-card').filter({ has: page.getByRole('heading', { name: 'demo-admin', exact: true }) });
+        await expect(admin.locator('code')).toHaveText('••••••••');
+        await admin.getByRole('button', { name: '显示密码' }).click();
+        await expect(admin.locator('code')).toHaveText(' demo-password ');
+        await admin.getByRole('button', { name: /^编\s*辑$/ }).click();
+        const edit = page.getByRole('dialog', { name: '编辑帐号' });
+        await edit.getByLabel('密码', { exact: true }).fill('changed-demo-password');
+        await edit.getByLabel('备注', { exact: true }).fill('已更新备注');
+        await edit.getByRole('button', { name: /^保\s*存$/ }).click();
+        await expect(edit).toBeHidden();
+        await expect(admin.getByText('已更新备注', { exact: true })).toBeVisible();
+        await page.screenshot({ path: 'test-results/project-accounts.png', fullPage: true });
+        await application.close();
+        application = await launch();
+        page = await application.firstWindow();
+        await page.getByRole('button', { name: '打开项目', exact: true }).click();
+        await page.getByRole('tab', { name: '帐号', exact: true }).click();
+        await expect(page.locator('.account-card')).toHaveCount(2);
+        const reader = page.locator('.account-card').filter({ has: page.getByRole('heading', { name: 'demo-reader', exact: true }) });
+        await reader.getByRole('button', { name: /^删\s*除$/ }).click();
+        await page.getByRole('dialog', { name: '删除这条帐号记录？' }).getByRole('button', { name: '删除帐号' }).click();
+        await expect(page.locator('.account-card')).toHaveCount(1);
+        await expect(page.getByRole('heading', { name: 'demo-admin', exact: true })).toBeVisible();
+    } finally { await application.close(); rmSync(folder, { recursive: true, force: true }); }
+});
+
 test('真实桌面：项目、里程碑、日志、文档、搜索与回收站', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'hub-desktop-'));
     const application = await electron.launch({ args: [resolve('out/main/index.js')], env: { ...process.env, PROJECT_HUB_DATA: folder } });
@@ -14,7 +67,7 @@ test('真实桌面：项目、里程碑、日志、文档、搜索与回收站',
         await expect(page.getByRole('heading', { name: '所有项目' })).toBeVisible();
         const privacyNotice = page.getByRole('complementary', { name: '隐私与使用边界' });
         await expect(privacyNotice).toBeInViewport();
-        await expect(privacyNotice).toContainText('未加密，请勿保存密码或密钥');
+        await expect(privacyNotice).toContainText('帐号密码均未加密');
         const privacyLayout = await privacyNotice.evaluate(notice => {
             const { bottom, height } = notice.getBoundingClientRect();
             return { bottomGap: window.innerHeight - bottom, height };

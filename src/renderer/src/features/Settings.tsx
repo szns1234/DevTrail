@@ -1,6 +1,7 @@
 import { Alert, Button, Modal, Tag } from 'antd';
 import { Database, Download, ShieldCheck } from 'lucide-react';
 import type { Snapshot } from '../../../shared/types';
+import { copy } from '../locales/zh-CN';
 
 export function Settings({ data, reload, run }: {
     data: Snapshot; reload: () => Promise<void>; run: (job: () => Promise<unknown>) => Promise<void>;
@@ -17,7 +18,7 @@ export function Settings({ data, reload, run }: {
             <Alert className="field-alert" type="warning" title="恢复会替换全部资料，不会合并，也不会修改项目源码。" />
         </section>
         <section className="panel"><div className="section-title"><ShieldCheck size={20} /><h2>隐私与使用边界</h2></div>
-            <p className="muted">数据库未加密，依赖操作系统账户权限。请勿保存密钥或密码。同盘备份不能防止硬盘损坏；请定期导出到外部位置。</p><p className="muted">应用只引用项目目录，不扫描代码，不删除实际文件。远程图片和外部链接默认不加载。</p>
+            <p className="muted">{copy.accountStorage} 同盘备份不能防止硬盘损坏；请定期导出到外部位置。</p><p className="muted">应用只引用项目目录，不扫描代码，不删除实际文件。远程图片和外部链接默认不加载。</p>
         </section>
     </div>;
 }

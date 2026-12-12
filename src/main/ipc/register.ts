@@ -9,6 +9,9 @@ export function registerIpc(window: BrowserWindow, hub: HubService, backup: Back
     const handlers: Record<string, (input: any) => any> = {
         snapshot: () => hub.snapshot(backup.warning),
         save: input => hub.save(input),
+        accountList: input => hub.accountList(input),
+        accountSave: input => hub.accountSave(input),
+        accountDelete: input => hub.accountDelete(input),
         pathSave: input => hub.pathSave(input),
         pathDelete: input => hub.pathDelete(idSchema.parse(input)),
         chooseDirectory: async () => {
@@ -49,8 +52,8 @@ export function registerIpc(window: BrowserWindow, hub: HubService, backup: Back
             return backup.restore(result.filePaths[0], async summary => {
                 const answer = await dialog.showMessageBox(window, {
                     type: 'warning', title: '替换全部资料',
-                    message: `备份包含 ${summary.projects} 个项目、${summary.documents} 篇文档、${summary.logs} 条日志。`,
-                    detail: '恢复将替换全部本地资料，并非合并。当前资料会先备份；不会修改任何项目源码目录。',
+                    message: `备份包含 ${summary.projects} 个项目、${summary.paths} 条路径记录、${summary.logs} 条日志、${summary.milestones} 个里程碑、${summary.documents} 篇文档、${summary.todos} 条待办、${summary.accounts} 条帐号记录。`,
+                    detail: '恢复会替换全部本地资料，并保留路径登记；不会复制路径目录里的源码或其他实际文件，也不会修改任何项目源码目录。',
                     buttons: ['取消', '确认替换'], defaultId: 0, cancelId: 0
                 });
                 return answer.response === 1;
@@ -64,7 +67,10 @@ export function registerIpc(window: BrowserWindow, hub: HubService, backup: Back
                 if (backup.busy) throw new Error('数据库恢复中，请稍后重试。');
                 return { ok: true, value: await handle(input) };
             } catch (error) {
-                const message = error instanceof ZodError ? '输入格式不正确，请检查必填项和字段范围。'
+                if (error instanceof ZodError) {
+                    console.error(`[hub:${name}] ZodError issues:`, JSON.stringify(error.issues, null, 2));
+                }
+                const message = error instanceof ZodError ? `输入格式不正确：${error.issues.map(i => `${i.path.join('.') || 'root'}: ${i.message}`).join('; ')}`
                     : error instanceof Error && error.message.includes('UNIQUE constraint') ? '名称或路径已存在。'
                     : error instanceof Error ? error.message : '操作失败，请重试。';
                 console.error(`[hub:${name}]`, message);

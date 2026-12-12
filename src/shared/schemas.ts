@@ -41,6 +41,14 @@ export const pathSchema = z.object({
     absolute_path: z.string().trim().min(1).max(4096),
     is_primary: z.boolean(), expectedUpdatedAt: z.string().optional()
 });
+export const accountSaveSchema = z.object({
+    id: id.optional(), project_id: id, account_name: text,
+    password: z.string().min(1).max(4096), notes: z.string().max(10000),
+    expectedUpdatedAt: z.string().min(1).optional()
+});
+export const accountDeleteSchema = z.object({
+    id, project_id: id, expectedUpdatedAt: z.string().min(1)
+});
 export const searchSchema = z.object({
     query: z.string().trim().max(300), kind: kindSchema.optional(), projectId: id.optional(),
     companyId: z.union([id, z.literal(UNGROUPED_COMPANY)]).optional(),
@@ -53,5 +61,5 @@ export const taxonomySchema = z.object({
     targetId: id.optional()
 });
 export const moveProjectsSchema = z.object({ projectIds: z.array(id).min(1).max(500), companyId: id.nullable() });
-export const settingsSchema = z.object({ theme: z.enum(['light', 'dark']).optional() });
+export const settingsSchema = z.object({ theme: z.enum(['light', 'dark', 'sage']).optional() });
 export const idSchema = id;

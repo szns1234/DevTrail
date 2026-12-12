@@ -1,13 +1,14 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export function migrate(db: Database.Database): void {
     const version = Number(db.pragma('user_version', { simple: true }));
     if (version === 0) migrateToV1(db);
     if (version < 2) migrateToV2(db);
     if (version < 3) migrateToV3(db);
+    if (version < 4) migrateToV4(db);
 }
 
 export function migrateToV1(db: Database.Database): void {
@@ -102,5 +103,23 @@ function migrateToV3(db: Database.Database): void {
             CREATE INDEX todos_project ON todos(project_id,deleted_at);
         `);
         db.pragma('user_version = 3');
+    })();
+}
+
+function migrateToV4(db: Database.Database): void {
+    db.transaction(() => {
+        db.exec(`
+            CREATE TABLE project_accounts (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                account_name TEXT NOT NULL,
+                password TEXT NOT NULL,
+                notes TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE INDEX project_accounts_project ON project_accounts(project_id,updated_at DESC);
+        `);
+        db.pragma('user_version = 4');
     })();
 }
