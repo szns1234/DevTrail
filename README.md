@@ -4,7 +4,7 @@ Windows 优先的离线桌面工具，用于集中维护项目目录、开发日
 
 ## 当前交付状态
 
-已通过 TypeScript、ESLint、32 组真实 Electron + SQLite 业务集成检查，以及桌面操作、公司分组、活动时间线、日志模板和项目待办的端到端测试。Windows x64 NSIS 安装包已生成；断网运行未在此次验证范围内。
+当前版本为 1.0.1。已通过 TypeScript、ESLint、32 组真实 Electron + SQLite 业务集成检查，以及桌面操作、公司分组、活动时间线、日志模板和项目待办的端到端测试。Windows x64 NSIS 安装包已生成；断网运行未在此次验证范围内。
 
 ## 运行
 
